@@ -1,191 +1,242 @@
-"""Student performance prediction demo built with Streamlit and scikit-learn."""
+"""Interactive student performance dashboard and prediction app."""
 
 from __future__ import annotations
 
-import numpy as np
+import plotly.express as px
 import pandas as pd
 import streamlit as st
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.linear_model import LinearRegression
-from sklearn.metrics import mean_absolute_error, r2_score
-from sklearn.model_selection import train_test_split
-from sklearn.tree import DecisionTreeRegressor
 
-st.set_page_config(page_title="Student Performance AI", page_icon="🎓", layout="wide")
-
-FEATURES = ["Previous marks", "Attendance (%)", "Study hours/week", "Assignments (%)", "Sleep hours"]
-TARGET = "Final marks"
+from src.preprocessing import load_frames, normalize_frames
+from src.prediction import predict_one, recommendations
+from src.train_model import train_models
 
 
-def demo_data(n: int = 500, seed: int = 42) -> pd.DataFrame:
-    """Create clearly labeled illustrative data for first-run exploration."""
-    rng = np.random.default_rng(seed)
-    previous = rng.uniform(25, 95, n)
-    attendance = rng.uniform(45, 100, n)
-    study = rng.uniform(1, 35, n)
-    assignments = rng.uniform(30, 100, n)
-    sleep = rng.uniform(4, 10, n)
-    noise = rng.normal(0, 7, n)
-    final = np.clip(0.42 * previous + 0.18 * attendance + 0.65 * study + 0.12 * assignments + 1.15 * sleep - 7 + noise, 0, 100)
-    return pd.DataFrame({"Previous marks": previous.round(1), "Attendance (%)": attendance.round(1), "Study hours/week": study.round(1), "Assignments (%)": assignments.round(1), "Sleep hours": sleep.round(1), "Final marks": final.round(1)})
+@st.cache_resource(show_spinner="Training and comparing the models…")
+def get_models(data, schema):
+    return train_models(data, schema)
 
 
-def clean_data(frame: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
-    data = frame.copy()
-    data.columns = [str(c).strip() for c in data.columns]
-    messages: list[str] = []
-    missing = [c for c in FEATURES + [TARGET] if c not in data]
-    if missing:
-        raise ValueError("Missing required columns: " + ", ".join(missing))
-    for col in FEATURES + [TARGET]:
-        data[col] = pd.to_numeric(data[col], errors="coerce")
-    before = len(data)
-    data = data.dropna(subset=FEATURES + [TARGET])
-    if len(data) != before:
-        messages.append(f"Removed {before - len(data)} rows with missing or non-numeric values.")
-    data = data[(data[TARGET].between(0, 100))]
-    for col in ["Previous marks", "Attendance (%)", "Assignments (%)"]:
-        data[col] = data[col].clip(0, 100)
-    data["Study hours/week"] = data["Study hours/week"].clip(0, 80)
-    data["Sleep hours"] = data["Sleep hours"].clip(0, 24)
-    if len(data) < 10:
-        raise ValueError("At least 10 valid student records are required to train a model.")
-    return data, messages
+st.set_page_config(page_title="Student Performance Intelligence", page_icon="🎓", layout="wide")
+st.markdown(
+    """<style>
+    .block-container{padding-top:1.8rem;padding-bottom:3rem;max-width:1500px}
+    [data-testid="stMetric"]{background:#f6f8fc;border:1px solid #e9edf5;padding:14px 16px;border-radius:14px}
+    [data-testid="stMetricLabel"]{color:#68758a}
+    </style>""",
+    unsafe_allow_html=True,
+)
 
-
-@st.cache_data
-def train_models(data: pd.DataFrame):
-    x = data[FEATURES]
-    y = data[TARGET]
-    x_train, x_test, y_train, y_test = train_test_split(x, y, test_size=0.2, random_state=42)
-    models = {
-        "Random Forest": RandomForestRegressor(n_estimators=180, min_samples_leaf=2, random_state=42),
-        "Linear Regression": LinearRegression(),
-        "Decision Tree": DecisionTreeRegressor(max_depth=5, min_samples_leaf=4, random_state=42),
-    }
-    metrics = {}
-    for name, model in models.items():
-        model.fit(x_train, y_train)
-        pred = model.predict(x_test)
-        metrics[name] = {"MAE": mean_absolute_error(y_test, pred), "R²": r2_score(y_test, pred)}
-    return models, metrics
-
-
-def risk_label(mark: float) -> str:
-    return "High risk" if mark < 40 else "Needs attention" if mark < 60 else "On track"
-
-
-def advice(row: dict[str, float], prediction: float) -> list[str]:
-    items = []
-    if row["Attendance (%)"] < 80:
-        items.append("Improve attendance; aim to attend at least 4 out of every 5 classes.")
-    if row["Study hours/week"] < 8:
-        items.append("Build a regular study routine, starting with a few focused sessions each week.")
-    if row["Assignments (%)"] < 70:
-        items.append("Complete and review assignments on time to strengthen understanding.")
-    if row["Previous marks"] < 50:
-        items.append("Revisit foundational topics and ask a teacher or tutor for targeted support.")
-    if not items:
-        items.append("Maintain these habits and use practice questions to identify any remaining gaps.")
-    if prediction < 40:
-        items.insert(0, "Prioritize a check-in with a teacher or academic advisor to make a support plan.")
-    return items
-
-
-st.title("🎓 Student Performance AI")
-st.caption("An illustrative machine learning tool for academic performance analysis and early support planning.")
-st.warning("This is an educational prototype. Predictions use historical patterns and must not be used as the sole basis for high-stakes decisions about students.")
+st.title("🎓 Student Performance Intelligence")
+st.caption("Explore academic patterns, estimate examination marks, and use early signals to plan student support.")
+st.warning("Learning prototype only. Predictions can be wrong and must not be used as the sole basis for decisions that affect students.")
 
 with st.sidebar:
-    st.header("Your data")
-    uploaded = st.file_uploader("Upload a CSV dataset", type="csv", help="Required columns: " + ", ".join(FEATURES + [TARGET]))
-    st.caption("No dataset yet? The app starts with clearly labeled synthetic demo data.")
+    st.header("Student data")
+    uploads = st.file_uploader(
+        "Upload CSV files or a ZIP",
+        type=["csv", "zip"],
+        accept_multiple_files=True,
+        help="Supports the included UCI student-mat/student-por CSV format or the simple CSV template in the README.",
+    )
+    st.caption("With no upload, the app uses the included Mathematics and Portuguese sample datasets.")
 
 try:
-    raw = pd.read_csv(uploaded) if uploaded else demo_data()
-    data, cleaning_notes = clean_data(raw)
-    models, scores = train_models(data)
+    frames = load_frames(uploads)
+    data, schema, cleaning_notes = normalize_frames(frames)
+    models, scores, model_features = get_models(data, schema)
 except Exception as exc:
-    st.error(str(exc))
-    st.info("Use a CSV with these columns: " + ", ".join(FEATURES + [TARGET]))
+    st.error(f"Could not prepare this dataset: {exc}")
+    st.info("See the README for supported CSV columns and examples. Your original uploaded files are not changed.")
     st.stop()
 
-if not uploaded:
-    st.info("Showing synthetic demo data. Upload your own CSV to analyze real records.")
+scale = int(data["score_scale"].iloc[0])
+scale_label = f"out of {scale}"
 for note in cleaning_notes:
-    st.caption(note)
+    st.info(note)
+if not uploads:
+    st.caption("Showing the bundled UCI Student Performance sample (Mathematics and Portuguese).")
 
 with st.sidebar:
     model_name = st.selectbox("Prediction model", list(models), index=0)
-    st.caption("Model quality is estimated on a held-out 20% split of the uploaded data.")
-model = models[model_name]
+    st.caption("Metrics use a held-out 20% sample. A small or unrepresentative dataset can give misleading scores.")
 
-tab_overview, tab_student, tab_data, tab_about = st.tabs(["Overview", "Student prediction", "Explore data", "About & limitations"])
-with tab_overview:
-    avg = data[TARGET].mean()
-    high_risk = int((data[TARGET] < 40).sum())
+subjects = sorted(data["subject"].dropna().astype(str).unique().tolist())
+subject_filter_options = ["All subjects"] + subjects
+tabs = st.tabs(["Overview", "Visual analysis", "Predict a student", "Student records", "About & data"])
+
+with tabs[0]:
+    subject_filter = st.selectbox("Course filter", subject_filter_options, key="overview_subject")
+    view = data if subject_filter == "All subjects" else data[data["subject"].astype(str) == subject_filter]
+    high_risk = int((view["risk"] == "High risk").sum())
+    metrics = scores[model_name]
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Students", f"{len(data):,}")
-    c2.metric("Average final mark", f"{avg:.1f}%")
-    c3.metric("High-risk records", f"{high_risk}", help="Predicted/observed mark below 40% in this dataset")
-    c4.metric("Model MAE", f"{scores[model_name]['MAE']:.1f} marks", help="Mean absolute error on the held-out sample")
+    c1.metric("Student records", f"{len(view):,}")
+    c2.metric("Average final mark", f"{view['final_mark'].mean():.1f} / {scale}")
+    c3.metric("High-risk records", f"{high_risk}", help="Below 10/20 in the UCI data or below 40/100 in the simple template.")
+    c4.metric("Held-out MAE", f"{metrics['MAE']:.2f} marks", help="Average absolute difference between predicted and actual marks on the test split.")
+
     left, right = st.columns(2)
     with left:
-        st.subheader("Final mark distribution")
-        st.bar_chart(data[TARGET].value_counts(bins=10, sort=False).sort_index())
+        st.subheader("Risk band distribution")
+        risk_counts = view["risk"].value_counts().reindex(["On track", "Needs attention", "High risk"], fill_value=0)
+        pie_data = risk_counts.rename_axis("Risk band").reset_index(name="Students")
+        fig = px.pie(
+            pie_data,
+            names="Risk band",
+            values="Students",
+            hole=0.56,
+            color="Risk band",
+            color_discrete_map={"On track": "#16a085", "Needs attention": "#f2b84b", "High risk": "#e56b6f"},
+        )
+        fig.update_traces(textposition="inside", textinfo="label+percent", hovertemplate="%{label}: %{value} students<extra></extra>")
+        fig.update_layout(margin=dict(t=10, b=10, l=10, r=10), legend_title_text="")
+        st.plotly_chart(fig, use_container_width=True)
     with right:
-        st.subheader("Average marks by attendance band")
-        bands = pd.cut(data["Attendance (%)"], bins=[0, 60, 75, 90, 100], include_lowest=True)
-        st.bar_chart(data.groupby(bands, observed=False)[TARGET].mean())
-    st.subheader("Model comparison")
-    comparison = pd.DataFrame(scores).T.rename_axis("Model")
-    st.dataframe(comparison.style.format({"MAE": "{:.2f}", "R²": "{:.3f}"}), use_container_width=True)
+        st.subheader("Average performance by subject")
+        subject_avg = view.groupby("subject", as_index=False).agg(Average=("final_mark", "mean"), Students=("final_mark", "size"))
+        subject_fig = px.bar(
+            subject_avg,
+            x="subject",
+            y="Average",
+            color="subject",
+            text_auto=".2f",
+            hover_data={"Students": True, "Average": ":.2f", "subject": False},
+            labels={"subject": "Subject", "Average": f"Average final mark ({scale_label})"},
+            color_discrete_sequence=["#4263eb", "#15a88b", "#9a6de0", "#f0a44b"],
+        )
+        subject_fig.update_layout(showlegend=False, margin=dict(t=10, b=10, l=10, r=10))
+        st.plotly_chart(subject_fig, use_container_width=True)
 
-with tab_student:
-    st.subheader("Estimate a student's expected mark")
-    st.write("Enter recent information. The estimate is a planning signal, not a guarantee.")
-    with st.form("student_form"):
-        a, b, c = st.columns(3)
-        previous = a.number_input("Previous marks (%)", 0.0, 100.0, 65.0, 1.0)
-        attendance = b.number_input("Attendance (%)", 0.0, 100.0, 85.0, 1.0)
-        study = c.number_input("Study hours per week", 0.0, 80.0, 10.0, 1.0)
-        d, e = st.columns(2)
-        assignments = d.number_input("Assignment completion (%)", 0.0, 100.0, 75.0, 1.0)
-        sleep = e.number_input("Average sleep hours/night", 0.0, 24.0, 7.0, 0.5)
-        submitted = st.form_submit_button("Predict performance", type="primary")
-    if submitted:
-        student = {"Previous marks": previous, "Attendance (%)": attendance, "Study hours/week": study, "Assignments (%)": assignments, "Sleep hours": sleep}
-        predicted = float(np.clip(model.predict(pd.DataFrame([student]))[0], 0, 100))
-        label = risk_label(predicted)
-        st.metric("Estimated final mark", f"{predicted:.1f}%", label)
-        st.progress(int(round(predicted)))
-        if label == "High risk":
-            st.error("This estimate suggests the student may benefit from timely additional support.")
-        elif label == "Needs attention":
-            st.warning("Consider checking in and monitoring progress.")
+    st.subheader("Compare models")
+    comparison = []
+    for name, values in scores.items():
+        comparison.append({"Model": name, "MAE (lower is better)": values["MAE"], "R² (closer to 1 is better)": values["R²"]})
+    st.dataframe(comparison, use_container_width=True, hide_index=True, column_config={
+        "MAE (lower is better)": st.column_config.NumberColumn(format="%.2f"),
+        "R² (closer to 1 is better)": st.column_config.NumberColumn(format="%.3f"),
+    })
+
+with tabs[1]:
+    st.subheader("Explore academic patterns")
+    visual_subject = st.selectbox("Show", subject_filter_options, key="visual_subject")
+    chart_data = data if visual_subject == "All subjects" else data[data["subject"].astype(str) == visual_subject]
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown("#### Marks across exam periods")
+        if schema == "uci":
+            trend = chart_data.groupby("subject")[["previous_mark", "second_period_mark", "final_mark"]].mean().reset_index()
+            trend = trend.melt(id_vars="subject", var_name="Exam period", value_name="Average mark")
+            term_labels = {"previous_mark": "Period 1", "second_period_mark": "Period 2", "final_mark": "Final"}
+            trend["Exam period"] = trend["Exam period"].map(term_labels)
+            trend["Exam period"] = pd.Categorical(trend["Exam period"], categories=["Period 1", "Period 2", "Final"], ordered=True)
+            line = px.line(trend, x="Exam period", y="Average mark", color="subject", markers=True, hover_data={"Average mark": ":.2f"}, labels={"subject": "Subject"})
         else:
-            st.success("Current indicators suggest the student is on track.")
-        st.markdown("**Suggested next steps**")
-        for tip in advice(student, predicted):
-            st.markdown(f"- {tip}")
+            marks = chart_data[["previous_mark", "final_mark"]].mean().rename(index={"previous_mark": "Previous", "final_mark": "Final"}).reset_index()
+            marks.columns = ["Exam period", "Average mark"]
+            line = px.line(marks, x="Exam period", y="Average mark", markers=True)
+        line.update_layout(margin=dict(t=10, b=10, l=10, r=10), legend_title_text="Subject")
+        st.plotly_chart(line, use_container_width=True)
+    with col2:
+        st.markdown("#### Final mark distribution")
+        hist = px.histogram(chart_data, x="final_mark", color="subject", nbins=14, barmode="overlay", opacity=0.78, labels={"final_mark": f"Final mark ({scale_label})", "subject": "Subject"})
+        hist.update_layout(margin=dict(t=10, b=10, l=10, r=10), legend_title_text="Subject")
+        st.plotly_chart(hist, use_container_width=True)
 
-with tab_data:
-    st.subheader("Subject-wise performance (optional)")
-    st.caption("If your CSV includes subject columns such as Math, Science, or English, inspect their averages here.")
-    subject_cols = [c for c in raw.columns if c not in FEATURES + [TARGET] and pd.api.types.is_numeric_dtype(raw[c])]
-    if subject_cols:
-        st.bar_chart(raw[subject_cols].mean().sort_values(ascending=False))
-        st.dataframe(raw[subject_cols].describe().T, use_container_width=True)
+    left, right = st.columns(2)
+    with left:
+        st.markdown("#### Attendance and final marks")
+        if schema == "uci":
+            att = px.scatter(
+                chart_data,
+                x="attendance_pct",
+                y="final_mark",
+                color="subject",
+                hover_data=["absences", "previous_mark", "second_period_mark"],
+                labels={"attendance_pct": "Estimated attendance (%)", "final_mark": f"Final mark ({scale_label})", "subject": "Subject"},
+                opacity=0.72,
+            )
+            att.update_xaxes(range=[50, 101])
+            st.plotly_chart(att, use_container_width=True)
+            st.caption("Attendance estimate assumes 200 school days/year: 100 − absences ÷ 2. It is only a proxy; the source data records absences, not attendance percentage.")
+        else:
+            att = px.scatter(chart_data, x="attendance_pct", y="final_mark", color="subject", hover_data=["previous_mark"], labels={"attendance_pct": "Attendance (%)", "final_mark": f"Final mark ({scale_label})", "subject": "Subject"}, opacity=0.72)
+            st.plotly_chart(att, use_container_width=True)
+    with right:
+        st.markdown("#### Study habits and final marks")
+        if schema == "uci":
+            study = px.box(chart_data, x="studytime", y="final_mark", color="subject", points="outliers", labels={"studytime": "Weekly study-time band (1–4)", "final_mark": f"Final mark ({scale_label})", "subject": "Subject"})
+        else:
+            study = px.scatter(chart_data, x="study_hours", y="final_mark", color="subject", labels={"study_hours": "Study hours/week", "final_mark": f"Final mark ({scale_label})", "subject": "Subject"})
+        study.update_layout(margin=dict(t=10, b=10, l=10, r=10), legend_title_text="Subject")
+        st.plotly_chart(study, use_container_width=True)
+
+    if schema == "uci":
+        st.markdown("#### Absences by risk band")
+        absences_fig = px.box(chart_data, x="risk", y="absences", color="risk", points="outliers", category_orders={"risk": ["On track", "Needs attention", "High risk"]}, labels={"risk": "Risk band", "absences": "Recorded absences"}, color_discrete_map={"On track": "#16a085", "Needs attention": "#f2b84b", "High risk": "#e56b6f"})
+        absences_fig.update_layout(showlegend=False, margin=dict(t=10, b=10, l=10, r=10))
+        st.plotly_chart(absences_fig, use_container_width=True)
+
+with tabs[2]:
+    st.subheader("Estimate an individual student's final mark")
+    st.write("Enter current academic indicators. The estimate is a planning signal, not a guarantee.")
+    with st.form("prediction_form"):
+        if schema == "uci":
+            a, b, c = st.columns(3)
+            subject = a.selectbox("Subject", subjects)
+            first_mark = b.number_input("Period 1 mark (G1 / 20)", min_value=0.0, max_value=20.0, value=12.0, step=1.0)
+            second_mark = c.number_input("Period 2 mark (G2 / 20)", min_value=0.0, max_value=20.0, value=12.0, step=1.0)
+            d, e, f = st.columns(3)
+            study_label = d.selectbox("Weekly study time", ["Less than 2 hours", "2–5 hours", "5–10 hours", "More than 10 hours"], index=1)
+            absences = e.number_input("Absences so far", min_value=0, max_value=200, value=4, step=1)
+            failures = f.number_input("Past class failures", min_value=0, max_value=4, value=0, step=1)
+            submitted = st.form_submit_button("Predict final mark", type="primary")
+            values = {"subject": subject, "previous_mark": first_mark, "second_period_mark": second_mark, "studytime": [1, 2, 3, 4][["Less than 2 hours", "2–5 hours", "5–10 hours", "More than 10 hours"].index(study_label)], "absences": absences, "failures": failures}
+        else:
+            a, b, c = st.columns(3)
+            previous = a.number_input("Previous marks (%)", 0.0, 100.0, 65.0, 1.0)
+            attendance = b.number_input("Attendance (%)", 0.0, 100.0, 85.0, 1.0)
+            study_hours = c.number_input("Study hours/week", 0.0, 80.0, 10.0, 1.0)
+            d, e = st.columns(2)
+            assignments = d.number_input("Assignment completion (%)", 0.0, 100.0, 75.0, 1.0)
+            sleep = e.number_input("Average sleep hours/night", 0.0, 24.0, 7.0, 0.5)
+            submitted = st.form_submit_button("Predict final mark", type="primary")
+            values = {"subject": subjects[0] if subjects else "All subjects", "previous_mark": previous, "attendance_pct": attendance, "study_hours": study_hours, "assignments_pct": assignments, "sleep_hours": sleep}
+
+    if submitted:
+        prediction, risk = predict_one(models[model_name], model_features, values, scale)
+        l, r = st.columns([1, 2])
+        with l:
+            st.metric("Estimated final mark", f"{prediction:.1f} / {scale}", risk)
+            st.progress(min(100, max(0, int(round(prediction / scale * 100)))))
+        with r:
+            if risk == "High risk":
+                st.error("Current indicators suggest a timely supportive check-in may help.")
+            elif risk == "Needs attention":
+                st.warning("Consider monitoring progress and checking whether extra support would be useful.")
+            else:
+                st.success("Current indicators suggest the student is on track.")
+            st.markdown("**Suggested next steps**")
+            for item in recommendations(values, prediction, scale):
+                st.markdown(f"- {item}")
+
+with tabs[3]:
+    st.subheader("Explore and download student records")
+    table_subject = st.multiselect("Filter subjects", subjects, default=subjects)
+    table = data[data["subject"].astype(str).isin(table_subject)] if table_subject else data.iloc[0:0]
+    st.caption(f"Showing {len(table):,} of {len(data):,} cleaned records. Identifying student names are not included in the bundled sample.")
+    display_cols = [column for column in ["subject", "previous_mark", "second_period_mark", "final_mark", "risk", "attendance_pct", "absences", "studytime", "failures"] if column in table]
+    st.dataframe(table[display_cols].rename(columns={"subject": "Subject", "previous_mark": "Period 1", "second_period_mark": "Period 2", "final_mark": "Final mark", "risk": "Risk band", "attendance_pct": "Estimated attendance (%)", "absences": "Absences", "studytime": "Study-time band", "failures": "Past failures"}), use_container_width=True, hide_index=True)
+    st.download_button("Download cleaned records as CSV", table.to_csv(index=False).encode("utf-8"), "cleaned_student_records.csv", "text/csv", disabled=table.empty)
+
+with tabs[4]:
+    st.subheader("About this project")
+    st.write("This practical project demonstrates data upload and cleaning, supervised regression, held-out model comparison, interactive visual analysis, risk bands, and supportive recommendation prompts.")
+    if schema == "uci":
+        st.markdown("**Bundled sample:** UCI Student Performance dataset, with separate Mathematics and Portuguese-course records. Grades run from 0 to 20. G1 and G2 are earlier period marks; G3 is the final mark. This means the model uses earlier marks as predictors, which are strongly related to the final mark.")
+        st.markdown("**Attendance:** the dataset supplies absences rather than an attendance percentage. The dashboard uses a clearly labeled estimate assuming 200 school days per year; it is not a recorded attendance measure.")
+        st.markdown("**Data credit:** [Cortez (2008), UCI Machine Learning Repository](https://doi.org/10.24432/C5TG7T), licensed CC BY 4.0.")
     else:
-        st.info("No extra numeric subject columns found. Add subject mark columns to your CSV to see this analysis.")
-    st.subheader("Records used for the model")
-    st.dataframe(data, use_container_width=True, hide_index=True)
-    st.download_button("Download cleaned data", data.to_csv(index=False).encode("utf-8"), "cleaned_student_data.csv", "text/csv")
-
-with tab_about:
-    st.subheader("Project overview")
-    st.write("This project demonstrates data cleaning, supervised regression, model comparison, risk banding, exploratory analysis, and rule-based study suggestions in one small application.")
-    st.markdown("**Risk bands:** High risk < 40%; needs attention 40–59.9%; on track ≥ 60%. These are configurable demonstration thresholds, not validated policy.")
-    st.markdown("**Data and fairness:** Demo records are synthetic and do not represent real students. With real data, obtain appropriate consent, minimize personal data, check missingness and subgroup error, and review outputs with educators. Do not use the tool for admissions, discipline, or other consequential decisions.")
-    st.markdown("**Model limits:** Marks depend on many factors absent from this small feature set. Correlation is not causation; estimates can be wrong and recommendations are general prompts, not individualized professional advice.")
+        st.markdown("**CSV template:** `Previous marks`, `Attendance (%)`, `Study hours/week`, `Assignments (%)`, `Sleep hours`, and `Final marks`. Marks and percentages should use 0–100.")
+    st.markdown("**Risk bands:** for the UCI grade scale, below 10/20 is high risk, 10–11.9 needs attention, and 12 or above is on track. The simple template uses below 40%, 40–59.9%, and 60% or above. These are illustrative thresholds, not validated policy.")
+    st.markdown("**Responsible use:** this is a learning prototype, not a validated assessment product. Historical data can encode inequities, and predictions can be wrong. Protect student privacy, check errors across groups, and involve educators in decisions. Never treat a risk label as a diagnosis or disciplinary decision.")
 
