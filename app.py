@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from src.preprocessing import load_frames, normalize_frames
-from src.prediction import predict_one, recommendations
+from src.prediction import classify_one, predict_one, recommendations
 from src.train_model import train_models
 
 
@@ -43,7 +43,7 @@ with st.sidebar:
 try:
     frames = load_frames(uploads)
     data, schema, cleaning_notes = normalize_frames(frames)
-    models, scores, model_features = get_models(data, schema)
+    models, scores, model_features, risk_models, risk_scores = get_models(data, schema)
 except Exception as exc:
     st.error(f"Could not prepare this dataset: {exc}")
     st.info("See the README for supported CSV columns and examples. Your original uploaded files are not changed.")
@@ -58,6 +58,7 @@ if not uploads:
 
 with st.sidebar:
     model_name = st.selectbox("Prediction model", list(models), index=0)
+    risk_model_name = st.selectbox("Risk classification model", list(risk_models), index=0)
     st.caption("Metrics use a held-out 20% sample. A small or unrepresentative dataset can give misleading scores.")
 
 subjects = sorted(data["subject"].dropna().astype(str).unique().tolist())
@@ -69,11 +70,12 @@ with tabs[0]:
     view = data if subject_filter == "All subjects" else data[data["subject"].astype(str) == subject_filter]
     high_risk = int((view["risk"] == "High risk").sum())
     metrics = scores[model_name]
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("Student records", f"{len(view):,}")
     c2.metric("Average final mark", f"{view['final_mark'].mean():.1f} / {scale}")
     c3.metric("High-risk records", f"{high_risk}", help="Below 10/20 in the UCI data or below 40/100 in the simple template.")
     c4.metric("Held-out MAE", f"{metrics['MAE']:.2f} marks", help="Average absolute difference between predicted and actual marks on the test split.")
+    c5.metric("Risk classifier accuracy", f"{risk_scores[risk_model_name]['Accuracy']:.0%}", help="Accuracy on the same held-out sample. Risk bands are demonstration labels derived from final marks.")
 
     left, right = st.columns(2)
     with left:
@@ -114,6 +116,12 @@ with tabs[0]:
     st.dataframe(comparison, use_container_width=True, hide_index=True, column_config={
         "MAE (lower is better)": st.column_config.NumberColumn(format="%.2f"),
         "R² (closer to 1 is better)": st.column_config.NumberColumn(format="%.3f"),
+    })
+    st.subheader("Risk classification models")
+    class_comparison = [{"Model": name, **values} for name, values in risk_scores.items()]
+    st.dataframe(class_comparison, use_container_width=True, hide_index=True, column_config={
+        "Accuracy": st.column_config.NumberColumn(format="%.1%"),
+        "Balanced accuracy": st.column_config.NumberColumn(format="%.1%"),
     })
 
 with tabs[1]:
@@ -203,10 +211,12 @@ with tabs[2]:
             values = {"subject": subjects[0] if subjects else "All subjects", "previous_mark": previous, "attendance_pct": attendance, "study_hours": study_hours, "assignments_pct": assignments, "sleep_hours": sleep}
 
     if submitted:
-        prediction, risk = predict_one(models[model_name], model_features, values, scale)
+        prediction, _ = predict_one(models[model_name], model_features, values, scale)
+        risk = classify_one(risk_models[risk_model_name], model_features, values)
         l, r = st.columns([1, 2])
         with l:
-            st.metric("Estimated final mark", f"{prediction:.1f} / {scale}", risk)
+            st.metric("Estimated final mark", f"{prediction:.1f} / {scale}")
+            st.metric("Predicted risk band", risk)
             st.progress(min(100, max(0, int(round(prediction / scale * 100)))))
         with r:
             if risk == "High risk":
@@ -216,7 +226,7 @@ with tabs[2]:
             else:
                 st.success("Current indicators suggest the student is on track.")
             st.markdown("**Suggested next steps**")
-            for item in recommendations(values, prediction, scale):
+            for item in recommendations(values, prediction, scale, risk):
                 st.markdown(f"- {item}")
 
 with tabs[3]:
