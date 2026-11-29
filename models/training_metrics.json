@@ -1,0 +1,37 @@
+{
+  "training_records": 1044,
+  "training_records_by_subject": {
+    "Portuguese": 649,
+    "Mathematics": 395
+  },
+  "target": "final_mark (G3)",
+  "score_scale": "0-20",
+  "evaluation": "80/20 train/test split; saved estimators then refit on all records",
+  "regression_models": {
+    "Random Forest": {
+      "MAE": 0.9448750257374531,
+      "R\u00b2": 0.8339162762171
+    },
+    "Linear Regression": {
+      "MAE": 0.9268336411242387,
+      "R\u00b2": 0.8154986703487106
+    },
+    "Decision Tree": {
+      "MAE": 0.9442792560403424,
+      "R\u00b2": 0.8235061737986102
+    }
+  },
+  "classification_models": {
+    "Random Forest Classifier": {
+      "Accuracy": 0.8421052631578947,
+      "Balanced accuracy": 0.8344039122389638
+    },
+    "Decision Tree Classifier": {
+      "Accuracy": 0.8086124401913876,
+      "Balanced accuracy": 0.8001982553528945
+    }
+  },
+  "dataset_fingerprint": "0d845df0b2c9a4a3a3f1ed3ac1df87686293ae7cdb33f8948dbeb5e528031ae0",
+  "scikit_learn_version": "1.9.1",
+  "trained_at_utc": "2026-11-29T20:24:13.338319+00:00"
+}

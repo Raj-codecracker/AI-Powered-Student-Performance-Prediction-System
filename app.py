@@ -8,12 +8,16 @@ import streamlit as st
 
 from src.preprocessing import load_frames, normalize_frames
 from src.prediction import classify_one, predict_one, recommendations
-from src.train_model import train_models
+from src.train_model import load_model_artifacts, train_models
 
 
 @st.cache_resource(show_spinner="Training and comparing the models…")
-def get_models(data, schema):
-    return train_models(data, schema)
+def get_models(data, schema, prefer_saved):
+    if prefer_saved:
+        saved = load_model_artifacts(data, schema)
+        if saved is not None:
+            return (*saved, True)
+    return (*train_models(data, schema), False)
 
 
 st.set_page_config(page_title="Student Performance Intelligence", page_icon="🎓", layout="wide")
@@ -47,7 +51,9 @@ with st.sidebar:
 try:
     frames = load_frames(uploads)
     data, schema, cleaning_notes = normalize_frames(frames)
-    models, scores, model_features, risk_models, risk_scores = get_models(data, schema)
+    models, scores, model_features, risk_models, risk_scores, using_saved_models = get_models(
+        data, schema, data_source == "Bundled sample data"
+    )
 except Exception as exc:
     st.error(f"Could not prepare this dataset: {exc}")
     st.info("See the README for supported CSV columns and examples. Your original uploaded files are not changed.")
@@ -59,6 +65,8 @@ for note in cleaning_notes:
     st.info(note)
 if data_source == "Bundled sample data":
     st.caption("Showing the bundled UCI Student Performance sample (Mathematics and Portuguese).")
+    if using_saved_models:
+        st.caption("Using saved models trained on these sample records.")
 
 with st.sidebar:
     model_name = st.selectbox("Prediction model", list(models), index=0)

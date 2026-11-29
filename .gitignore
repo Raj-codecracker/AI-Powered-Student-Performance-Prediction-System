@@ -1,8 +1,8 @@
 .venv/
+.train-venv/
 __pycache__/
 .pytest_cache/
 .streamlit/secrets.toml
 *.py[cod]
 .DS_Store
-models/*.pkl
 

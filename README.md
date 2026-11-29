@@ -29,7 +29,7 @@ AI-Powered-Student-Performance-Prediction-System/
 └── README.md
 ```
 
-Models train from the selected dataset when the app starts; fitted pickle files are not committed. This avoids stale model binaries and scikit-learn version mismatches.
+`models/regression_model.pkl` and `models/classification_model.pkl` contain the trained regressors and risk classifiers for the bundled sample data. The app verifies the dataset fingerprint and scikit-learn version before loading them; if either differs, it retrains from the active dataset. Evaluation results are recorded in `models/training_metrics.json`.
 
 ## Included sample data
 
@@ -62,7 +62,13 @@ Do not include student names, contact details, or other direct identifiers unles
 
 ## Models and risk bands
 
-The app compares Linear Regression, Decision Tree, and Random Forest regressors with MAE and R², and Decision Tree and Random Forest classifiers with accuracy and balanced accuracy, on a held-out 20% sample. It then trains the selected models on all usable records for individual predictions. Risk classes are created from the demonstration mark thresholds. Small or unrepresentative datasets can produce misleading metrics.
+The app compares Linear Regression, Decision Tree, and Random Forest regressors with MAE and R², and Decision Tree and Random Forest classifiers with accuracy and balanced accuracy, on a held-out 20% sample. It then refits the models on all usable records for individual predictions. Risk classes are created from the demonstration mark thresholds. Small or unrepresentative datasets can produce misleading metrics.
+
+To retrain and overwrite the saved model artifacts from the bundled data, run:
+
+```bash
+python -m src.train_model
+```
 
 For UCI grades, the demonstration bands are below 10/20 (high risk), 10–11.9 (needs attention), and 12 or above (on track). The 0–100 template uses below 40, 40–59.9, and 60 or above. These are illustrative thresholds, not validated academic policy.
 
