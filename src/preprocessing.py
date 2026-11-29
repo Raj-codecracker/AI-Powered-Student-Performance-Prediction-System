@@ -13,8 +13,10 @@ DATASET_DIR = ROOT / "dataset"
 
 
 def _read_csv_bytes(content: bytes) -> pd.DataFrame:
-    """Read comma- or semicolon-separated student files with inferred delimiter."""
-    return pd.read_csv(BytesIO(content), sep=None, engine="python")
+    """Read comma- or semicolon-separated student files with an explicit delimiter."""
+    first_line = content.decode("utf-8-sig", errors="replace").splitlines()[0] if content else ""
+    delimiter = ";" if first_line.count(";") > first_line.count(",") else ","
+    return pd.read_csv(BytesIO(content), sep=delimiter, engine="python")
 
 
 def _read_zip(content: bytes, depth: int = 0) -> list[tuple[str, pd.DataFrame]]:
@@ -63,7 +65,7 @@ def load_frames(uploads=None) -> list[tuple[str, pd.DataFrame]]:
         for filename in ("student-mat.csv", "student-por.csv"):
             path = DATASET_DIR / filename
             if path.exists():
-                frames.append((filename, pd.read_csv(path, sep=";")))
+                frames.append((filename, _read_csv_bytes(path.read_bytes())))
     if not frames:
         raise ValueError("No CSV files found. Upload one or more CSV files, or a ZIP containing CSV files.")
     return frames
