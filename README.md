@@ -8,7 +8,7 @@
 - Clean records and report rows that cannot be used.
 - Show class statistics, risk-band proportions, mark distributions, and subject comparisons.
 - Explore interactive pie, line, bar, histogram, scatter, and box plots.
-- Compare Linear Regression, Decision Tree, and Random Forest models on a held-out sample.
+- Compare Linear Regression, Decision Tree, and Random Forest regressors for mark estimates, plus Decision Tree and Random Forest classifiers for risk bands, all on held-out data.
 - Enter one student's details, estimate a final mark, and get general study/support suggestions.
 - Download the cleaned records for further analysis.
 
@@ -62,7 +62,7 @@ Do not include student names, contact details, or other direct identifiers unles
 
 ## Models and risk bands
 
-The app compares Linear Regression, Decision Tree, and Random Forest with MAE and R² on a held-out 20% sample, then trains the selected model on all usable records for individual predictions. Small or unrepresentative datasets can produce misleading metrics.
+The app compares Linear Regression, Decision Tree, and Random Forest regressors with MAE and R², and Decision Tree and Random Forest classifiers with accuracy and balanced accuracy, on a held-out 20% sample. It then trains the selected models on all usable records for individual predictions. Risk classes are created from the demonstration mark thresholds. Small or unrepresentative datasets can produce misleading metrics.
 
 For UCI grades, the demonstration bands are below 10/20 (high risk), 10–11.9 (needs attention), and 12 or above (on track). The 0–100 template uses below 40, 40–59.9, and 60 or above. These are illustrative thresholds, not validated academic policy.
 
