@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 from io import BytesIO
+from io import StringIO
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -13,19 +15,19 @@ DATASET_DIR = ROOT / "dataset"
 
 
 def _read_csv_bytes(content: bytes) -> pd.DataFrame:
-    """Read comma- or semicolon-separated data, trying each explicit parser safely."""
-    errors = []
-    for delimiter in (";", ","):
-        for engine in ("c", "python"):
-            try:
-                frame = pd.read_csv(BytesIO(content), sep=delimiter, engine=engine, encoding="utf-8-sig")
-                if len(frame.columns) >= 6:
-                    return frame
-                errors.append(f"{delimiter!r} delimiter found only {len(frame.columns)} column(s)")
-            except Exception as exc:
-                errors.append(f"{delimiter!r} delimiter ({engine} parser): {exc}")
-    detail = errors[-1] if errors else "no supported delimiter found"
-    raise ValueError(f"Could not parse CSV. Expected comma- or semicolon-separated data with at least 6 columns. {detail}")
+    """Read comma- or semicolon-separated student files without pandas delimiter inference."""
+    text = content.decode("utf-8-sig", errors="strict")
+    first_line = next((line for line in text.splitlines() if line.strip()), "")
+    delimiter = ";" if first_line.count(";") > first_line.count(",") else ","
+    rows = list(csv.reader(StringIO(text), delimiter=delimiter, quotechar='"', strict=False))
+    rows = [row for row in rows if any(value.strip() for value in row)]
+    if not rows or len(rows[0]) < 6:
+        raise ValueError("The CSV needs a header and at least six columns.")
+    headers = [value.strip() for value in rows[0]]
+    malformed = next((number for number, row in enumerate(rows[1:], start=2) if len(row) != len(headers)), None)
+    if malformed is not None:
+        raise ValueError(f"CSV row {malformed} has {len(rows[malformed - 1])} fields; expected {len(headers)}.")
+    return pd.DataFrame(rows[1:], columns=headers)
 
 
 def _read_zip(content: bytes, depth: int = 0) -> list[tuple[str, pd.DataFrame]]:
