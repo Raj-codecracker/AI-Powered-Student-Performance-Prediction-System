@@ -32,13 +32,17 @@ st.warning("Learning prototype only. Predictions can be wrong and must not be us
 
 with st.sidebar:
     st.header("Student data")
-    uploads = st.file_uploader(
-        "Upload CSV files or a ZIP",
-        type=["csv", "zip"],
-        accept_multiple_files=True,
-        help="Supports the included UCI student-mat/student-por CSV format or the simple CSV template in the README.",
-    )
-    st.caption("With no upload, the app uses the included Mathematics and Portuguese sample datasets.")
+    data_source = st.radio("Choose data source", ["Bundled sample data", "Upload my data"], index=0)
+    uploads = None
+    if data_source == "Upload my data":
+        uploads = st.file_uploader(
+            "Upload CSV files or a ZIP",
+            type=["csv", "zip"],
+            accept_multiple_files=True,
+            help="Supports the included UCI student-mat/student-por CSV format or the simple CSV template in the README.",
+        )
+    else:
+        st.caption("Using the bundled Mathematics and Portuguese sample datasets.")
 
 try:
     frames = load_frames(uploads)
@@ -53,7 +57,7 @@ scale = int(data["score_scale"].iloc[0])
 scale_label = f"out of {scale}"
 for note in cleaning_notes:
     st.info(note)
-if not uploads:
+if data_source == "Bundled sample data":
     st.caption("Showing the bundled UCI Student Performance sample (Mathematics and Portuguese).")
 
 with st.sidebar:
