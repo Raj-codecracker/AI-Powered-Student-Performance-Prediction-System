@@ -1,6 +1,41 @@
-# Student Performance AI
+# AI-Powered Student Performance Prediction System
 
-An educational Streamlit application that demonstrates student mark prediction, early risk flagging, data exploration, and study suggestions with scikit-learn.
+**Student Performance Intelligence** is a practical machine learning project for the Coursera AI for Everyone certification. It explores academic records, visualizes performance and attendance patterns, estimates final marks, flags potential academic risk, and offers supportive next-step suggestions.
+
+## What the app does
+
+- Upload one or more CSV files, or a ZIP containing CSV files.
+- Clean records and report rows that cannot be used.
+- Show class statistics, risk-band proportions, mark distributions, and subject comparisons.
+- Explore interactive pie, line, bar, histogram, scatter, and box plots.
+- Compare Linear Regression, Decision Tree, and Random Forest models on a held-out sample.
+- Enter one student's details, estimate a final mark, and get general study/support suggestions.
+- Download the cleaned records for further analysis.
+
+## Repository layout
+
+```text
+AI-Powered-Student-Performance-Prediction-System/
+├── dataset/
+│   ├── student-mat.csv
+│   └── student-por.csv
+├── src/
+│   ├── preprocessing.py
+│   ├── train_model.py
+│   └── prediction.py
+├── app.py
+├── index.html
+├── requirements.txt
+└── README.md
+```
+
+Models train from the selected dataset when the app starts; fitted pickle files are not committed. This avoids stale model binaries and scikit-learn version mismatches.
+
+## Included sample data
+
+The bundled Mathematics and Portuguese CSV files come from the [UCI Student Performance dataset](https://doi.org/10.24432/C5TG7T), by Paulo Cortez (2008), licensed CC BY 4.0. The two files contain separate course records. Grades are on a 0–20 scale: `G1` and `G2` are earlier period marks and `G3` is the final mark.
+
+The data includes absences, not an attendance percentage. For the attendance visualization only, the app estimates attendance as `100 − absences ÷ 2`, assuming 200 school days per year. This estimate is approximate and is labeled in the dashboard. The model itself uses absences rather than this derived percentage.
 
 ## Run locally
 
@@ -12,35 +47,34 @@ python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-The app opens with synthetic demo data so it works immediately. To use a dataset, upload a CSV containing these exact column names:
+## Upload your own data
 
-| Column | Meaning |
-| --- | --- |
-| `Previous marks` | Previous examination mark, 0–100 |
-| `Attendance (%)` | Attendance percentage |
-| `Study hours/week` | Self-reported study hours per week |
-| `Assignments (%)` | Assignment completion/performance percentage |
-| `Sleep hours` | Average hours of sleep per night |
-| `Final marks` | Historical outcome used to train and evaluate the model |
+The app accepts comma- or semicolon-separated CSVs. For the included UCI format, keep the column names `G1`, `G2`, `G3`, `studytime`, `absences`, and `failures`; `student-mat.csv` and `student-por.csv` are supported directly. You can upload both courses together or upload a ZIP that contains those CSVs.
 
-Optional numeric subject columns (for example, `Math`, `Science`, `English`) appear in subject analysis. Do not upload names or other direct identifiers unless you have a clear need and appropriate authorization.
+The app also accepts the simple template below (marks and percentages use 0–100). `Subject` is optional.
 
-## Models and evaluation
+```csv
+Previous marks,Attendance (%),Study hours/week,Assignments (%),Sleep hours,Final marks,Subject
+65,85,10,75,7,70,Mathematics
+```
 
-The app compares Linear Regression, a shallow Decision Tree, and Random Forest. It holds out 20% of the uploaded records and reports mean absolute error (MAE) and R². These metrics are only meaningful when the sample is representative and sufficiently large. The selected model is retrained on the full uploaded dataset for interactive estimates.
+Do not include student names, contact details, or other direct identifiers unless you have a clear need and appropriate authorization. Avoid uploading private student records to this public repository or to a public demo.
 
-Risk bands in this demo are below 40% (high risk), 40–59.9% (needs attention), and 60% or above (on track). Adjust them to match a locally reviewed support policy before any real-world pilot.
+## Models and risk bands
+
+The app compares Linear Regression, Decision Tree, and Random Forest with MAE and R² on a held-out 20% sample, then trains the selected model on all usable records for individual predictions. Small or unrepresentative datasets can produce misleading metrics.
+
+For UCI grades, the demonstration bands are below 10/20 (high risk), 10–11.9 (needs attention), and 12 or above (on track). The 0–100 template uses below 40, 40–59.9, and 60 or above. These are illustrative thresholds, not validated academic policy.
 
 ## Deploy on Streamlit Community Cloud
 
-1. Create a GitHub repository and push this project (`app.py`, `requirements.txt`, and `README.md`).
-2. Sign in to [Streamlit Community Cloud](https://share.streamlit.io/) with GitHub and authorize the repository.
-3. Choose the repository, branch, and `app.py` as the entry point, then deploy.
-4. Use the generated public URL to share the app. Keep real student records out of public repositories and avoid uploading identifiable data to a public demo.
+1. Sign in to [Streamlit Community Cloud](https://share.streamlit.io/) with the GitHub account that can access this repository.
+2. Choose **Create app** and select this repository, the `main` branch, and `app.py` as the entry point.
+3. Select **Deploy**. Streamlit installs the packages from `requirements.txt` and provides a public `streamlit.app` link.
 
-GitHub stores the source code; Streamlit Community Cloud runs the application. A GitHub repository alone does not create a live app URL.
+GitHub stores the source code; Streamlit Community Cloud runs the Python application. GitHub Pages can host the static `index.html` landing page, but it cannot run the Streamlit model itself.
 
-## Important limitations
+## Responsible use
 
-This is a learning prototype, not a validated educational assessment product. Synthetic demo data is illustrative. Predictions can be inaccurate, encode historic inequities, and should not be used as the sole basis for decisions affecting students. Obtain appropriate consent, minimize data, assess model errors across relevant groups, and keep educators involved in any support decisions.
+This is an educational prototype, not a validated assessment product. It demonstrates common machine learning methods; it does not prove that study habits cause grade changes. Predictions can be wrong and historical records can encode inequities. Protect student privacy, check errors across relevant groups, and keep educators involved in any support decisions. Never use a risk label alone for admissions, discipline, or another consequential decision.
 
