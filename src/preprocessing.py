@@ -13,10 +13,19 @@ DATASET_DIR = ROOT / "dataset"
 
 
 def _read_csv_bytes(content: bytes) -> pd.DataFrame:
-    """Read comma- or semicolon-separated student files with an explicit delimiter."""
-    first_line = content.decode("utf-8-sig", errors="replace").splitlines()[0] if content else ""
-    delimiter = ";" if first_line.count(";") > first_line.count(",") else ","
-    return pd.read_csv(BytesIO(content), sep=delimiter, engine="python")
+    """Read comma- or semicolon-separated data, trying each explicit parser safely."""
+    errors = []
+    for delimiter in (";", ","):
+        for engine in ("c", "python"):
+            try:
+                frame = pd.read_csv(BytesIO(content), sep=delimiter, engine=engine, encoding="utf-8-sig")
+                if len(frame.columns) >= 6:
+                    return frame
+                errors.append(f"{delimiter!r} delimiter found only {len(frame.columns)} column(s)")
+            except Exception as exc:
+                errors.append(f"{delimiter!r} delimiter ({engine} parser): {exc}")
+    detail = errors[-1] if errors else "no supported delimiter found"
+    raise ValueError(f"Could not parse CSV. Expected comma- or semicolon-separated data with at least 6 columns. {detail}")
 
 
 def _read_zip(content: bytes, depth: int = 0) -> list[tuple[str, pd.DataFrame]]:
@@ -58,9 +67,15 @@ def load_frames(uploads=None) -> list[tuple[str, pd.DataFrame]]:
             name = getattr(uploaded, "name", "students.csv")
             content = uploaded.getvalue()
             if name.lower().endswith(".zip"):
-                frames.extend(_read_zip(content))
+                try:
+                    frames.extend(_read_zip(content))
+                except Exception as exc:
+                    raise ValueError(f"Could not read {name}: {exc}") from exc
             elif name.lower().endswith(".csv"):
-                frames.append((name, _read_csv_bytes(content)))
+                try:
+                    frames.append((name, _read_csv_bytes(content)))
+                except Exception as exc:
+                    raise ValueError(f"Could not read {name}: {exc}") from exc
     else:
         for filename in ("student-mat.csv", "student-por.csv"):
             path = DATASET_DIR / filename
