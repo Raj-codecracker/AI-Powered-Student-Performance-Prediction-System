@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import pandas as pd
 from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
-from sklearn.metrics import mean_absolute_error, r2_score
+from sklearn.metrics import accuracy_score, balanced_accuracy_score, mean_absolute_error, r2_score
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
-from sklearn.tree import DecisionTreeRegressor
+from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+
+from .preprocessing import risk_band
 
 
 def feature_columns(data: pd.DataFrame, schema: str) -> list[str]:
@@ -58,5 +61,23 @@ def train_models(data: pd.DataFrame, schema: str):
         final_model = _build_pipeline(estimator, features, data)
         final_model.fit(x, y)
         models[name] = final_model
-    return models, scores, features
+    risk_target = y.map(lambda mark: risk_band(mark, int(data["score_scale"].iloc[0])))
+    risk_definitions = {
+        "Random Forest Classifier": RandomForestClassifier(n_estimators=220, min_samples_leaf=3, class_weight="balanced", random_state=42),
+        "Decision Tree Classifier": DecisionTreeClassifier(max_depth=6, min_samples_leaf=4, class_weight="balanced", random_state=42),
+    }
+    risk_models, risk_scores = {}, {}
+    y_risk_train, y_risk_test = risk_target.loc[x_train.index], risk_target.loc[x_test.index]
+    for name, estimator in risk_definitions.items():
+        evaluator = _build_pipeline(estimator, features, data)
+        evaluator.fit(x_train, y_risk_train)
+        risk_predictions = evaluator.predict(x_test)
+        risk_scores[name] = {
+            "Accuracy": accuracy_score(y_risk_test, risk_predictions),
+            "Balanced accuracy": balanced_accuracy_score(y_risk_test, risk_predictions),
+        }
+        final_model = _build_pipeline(estimator, features, data)
+        final_model.fit(x, risk_target)
+        risk_models[name] = final_model
+    return models, scores, features, risk_models, risk_scores
 
