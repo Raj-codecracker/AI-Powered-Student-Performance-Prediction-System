@@ -82,7 +82,11 @@ def load_frames(uploads=None) -> list[tuple[str, pd.DataFrame]]:
         for filename in ("student-mat.csv", "student-por.csv"):
             path = DATASET_DIR / filename
             if path.exists():
-                frames.append((filename, _read_csv_bytes(path.read_bytes())))
+                try:
+                    # These bundled files are the original semicolon-separated UCI files.
+                    frames.append((filename, pd.read_csv(path, sep=";", engine="python", encoding="utf-8-sig")))
+                except Exception as exc:
+                    raise ValueError(f"Could not read bundled dataset {filename}: {exc}") from exc
     if not frames:
         raise ValueError("No CSV files found. Upload one or more CSV files, or a ZIP containing CSV files.")
     return frames
